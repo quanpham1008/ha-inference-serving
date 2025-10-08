@@ -1,0 +1,56 @@
+version: "3.9"
+services:
+  ray-vllm:
+    build: .
+    container_name: ray_vllm_server
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=0,1
+      - HF_HOME=/cache/huggingface
+      - HF_HUB_CACHE=/cache/huggingface/hub
+      - HF_DATASETS_CACHE=/cache/huggingface/datasets
+      - DOWNLOAD_DIR=/cache/huggingface
+      - HF_TOKEN=${HF_TOKEN:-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}
+      - MODEL_ID=${MODEL_ID:-Qwen/Qwen2.5-0.5B-Instruct}
+      - TP=${TP:-1}
+      - GPU_MEM_UTIL=${GPU_MEM_UTIL:-0.95}
+      - MAX_MODEL_LEN=${MAX_MODEL_LEN:-1024}
+      - MAX_NUM_SEQS=${MAX_NUM_SEQS:-128}
+      - ENABLE_CHUNKED_PREFILL=${ENABLE_CHUNKED_PREFILL:-true}
+      - ENABLE_PREFIX_CACHING=${ENABLE_PREFIX_CACHING:-true}
+      - MAX_NUM_BATCHED_TOKENS=${MAX_NUM_BATCHED_TOKENS:-16384}
+      - DTYPE=${DTYPE:-auto}
+      - TEMP=${TEMP:-0.7}
+      - TOP_P=${TOP_P:-0.9}
+      - MAX_TOKENS=${MAX_TOKENS:-1024}
+      - RAY_DEDUP_LOGS=0
+      - PYTHONUNBUFFERED=1  # Important for logging
+    ports:
+      - "8000:8000"
+      - "8265:8265"
+    volumes:
+      - ./serve_vllm.py:/app/serve_vllm.py
+      - /home/quanpv/hddquanpv/data:/cache/huggingface
+    shm_size: "16gb"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s  # Give more time for model loading
+    command: >
+      bash -c "
+      echo 'Starting Ray head node...' &&
+      ray start --head --num-gpus=2 --dashboard-host=0.0.0.0 --block &
+      sleep 10 &&
+      echo 'Starting vLLM service...' &&
+      python3 -u /app/serve_vllm.py
+      "
